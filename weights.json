@@ -1,0 +1,38 @@
+{
+  "Kim_Vocal_2.onnx": {
+    "path": "seanghay/uvr_models/resolve/6f4fc0cfb0717c9033ffed12471a53008f145b20/Kim_Vocal_2.onnx",
+    "sha256": "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b"
+  },
+  "en-default.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/en-default.pth",
+    "sha256": "e4139de3bc2ea162f45a5a5f9559b710686c9689749b5ab8945ee5e2a082d154"
+  },
+  "en-us.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/en-us.pth",
+    "sha256": "0d092d4af0815a4bfbc6105b65621ab68dc4c61b2f55044d8a66968a34947c32"
+  },
+  "es.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/es.pth",
+    "sha256": "b8cece8853fb75b9f5217a1f5cda9807bac92a3e4c4547fc651e404d05deff63"
+  },
+  "fr.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/fr.pth",
+    "sha256": "8a01f6d30a73efa368c288a542a522a2bcdd4e2ec5589d8646b307cf8e2ad9ae"
+  },
+  "jp.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/jp.pth",
+    "sha256": "7b645ff428de4a57a22122318968f1e6127ac81fda2e2aa66062deccd3864416"
+  },
+  "tone_clone_model.onnx": {
+    "path": "seasonstudio/openvoice_tone_clone_onnx/resolve/abb763f5399bed4a70b79f65915259f285b1956b/tone_clone_model.onnx",
+    "sha256": "ea01c404712bc208694f79613488212e8cb7ad171c58361c22b645ca8b380197"
+  },
+  "tone_color_extract_model.onnx": {
+    "path": "seasonstudio/openvoice_tone_clone_onnx/resolve/abb763f5399bed4a70b79f65915259f285b1956b/tone_color_extract_model.onnx",
+    "sha256": "a90ce9048c8ad43ef3ebeb15ea5a1837ffa28669d61d78f749ccc2a648710747"
+  },
+  "zh.pth": {
+    "path": "myshell-ai/OpenVoiceV2/resolve/f36e7edfe1684461a8343844af60babc2efbb727/base_speakers/ses/zh.pth",
+    "sha256": "2b353de562700c13faacf096ecfc0adcafd26e6704a9feef572be1279714e031"
+  }
+}

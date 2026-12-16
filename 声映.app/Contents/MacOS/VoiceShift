@@ -1,0 +1,4 @@
+#!/bin/zsh
+set -e
+cd "${0:A:h:h:h:h}"
+exec "$PWD/.venv/bin/python" "$PWD/app.py"

@@ -1,0 +1,11 @@
+.venv/
+models/
+scratch/
+__pycache__/
+*.pyc
+.DS_Store
+build/
+dist/
+*.spec
+
+试听样例/
