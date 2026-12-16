@@ -5,7 +5,7 @@
 ## 启动
 
 - 当前 Mac 双击「启动声映.command」。已有虚拟环境会直接复用。全新 macOS 开发环境需先有 uv，首次运行会安装 Python 3.11 和依赖，下载模型并校验。
-- Windows x64 便携测试包完整解压至较短的可写路径，例如 D:\VoiceShift。双击 Start.bat，运行期间保留黑色控制台窗口。包内带 Python、FFmpeg、模型和依赖，无需联网。Check.bat 可运行功能自检。这是跨平台组装的未签名测试包，尚未经 Windows 真机验证。
+- Windows x64 便携测试包完整解压至较短的可写路径，例如 D:\VoiceShift。可双击 CreateShortcut.bat 创建带图标的桌面快捷方式，也可直接双击 Start.bat，运行期间保留黑色控制台窗口。包内带 Python、FFmpeg、模型和依赖，无需联网。Check.bat 可运行功能自检。这是跨平台组装的未签名测试包，尚未经 Windows 真机验证。
 - 源码环境使用 Python 3.11，执行 `uv venv --python 3.11`、`uv pip install -r requirements.txt`，激活环境后运行 `python fetch_models.py` 和 `python app.py`。模型下载仅在缺失或哈希不符时进行，从 Hugging Face 下载，失败后尝试 hf-mirror.com。不会上传用户素材。
 
 ## 使用

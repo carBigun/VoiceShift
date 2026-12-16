@@ -16,6 +16,7 @@ class TestStudio(unittest.TestCase):
         errors = []
         QMessageBox.warning = lambda *args: errors.append(args[-1])
         w = Studio()
+        self.assertFalse(w.windowIcon().pixmap(32, 32).isNull())
         w.audio.setMuted(True)
         w.show()
 

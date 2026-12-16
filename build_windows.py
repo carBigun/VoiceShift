@@ -43,6 +43,8 @@ def build():
         for filename in ("app.py","engine.py","fetch_models.py","weights.json","test_engine.py",
                          "test_ui.py","README.md","requirements.txt"):
             shutil.copy2(ROOT/filename, app)
+        shutil.copytree(ROOT/"assets", app/"assets")
+        shutil.copy2(ROOT/"CreateShortcut.bat", app)
         (app/"models").mkdir()
         for name in FILES:
             shutil.copy2(MODELS/name, app/"models")

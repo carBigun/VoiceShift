@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QProcess, QUrl, QProcessEnvironment
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -100,6 +100,8 @@ class Cover(QWidget):
 class Studio(QWidget):
     def __init__(self):
         super().__init__()
+        icon = QIcon(str(Path(__file__).with_name("assets") / "VoiceShift.png"))
+        self.setWindowIcon(icon)
         self.setWindowTitle("声映  ·  VoiceShift")
         self.resize(1080, 720)
         self.setMinimumSize(940, 680)
@@ -123,7 +125,9 @@ class Studio(QWidget):
         root.setContentsMargins(26, 22, 26, 24)
         root.setSpacing(18)
         self.load_btn = button("＋  导入素材", self.choose)
-        row(root, label("声映   /   VoiceShift", "logo"), None, label("本地处理    ·    CPU"), self.load_btn)
+        mark = QLabel()
+        mark.setPixmap(icon.pixmap(36, 36))
+        row(root, mark, label("声映   /   VoiceShift", "logo"), None, label("本地处理    ·    CPU"), self.load_btn)
         main = QHBoxLayout()
         main.setSpacing(18)
         root.addLayout(main, 1)
@@ -418,9 +422,13 @@ class Studio(QWidget):
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VoiceShift.Studio")
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     window = Studio()
+    app.setWindowIcon(window.windowIcon())
     window.show()
     sys.exit(app.exec())

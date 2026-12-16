@@ -1,0 +1,3 @@
+*.bat text eol=crlf
+*.command text eol=lf
+**/Contents/MacOS/VoiceShift text eol=lf

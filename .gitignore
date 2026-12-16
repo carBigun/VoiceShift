@@ -9,3 +9,19 @@ dist/
 *.spec
 
 试听样例/
+
+# Local configuration and development tools
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.log
+Thumbs.db
+Desktop.ini
+
+# Temporary audio and video work files
+.voiceshift-*/

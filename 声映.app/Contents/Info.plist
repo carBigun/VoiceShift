@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>VoiceShift</string>
 <key>CFBundleIdentifier</key><string>local.voiceshift.studio</string>
+<key>CFBundleIconFile</key><string>VoiceShift.icns</string>
 <key>CFBundleName</key><string>声映</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
