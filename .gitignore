@@ -25,3 +25,16 @@ Desktop.ini
 
 # Temporary audio and video work files
 .voiceshift-*/
+
+# Python packaging / type-check caches
+.mypy_cache/
+*.egg-info/
+.ipynb_checkpoints/
+.venv*/
+
+# Windows / editor local state
+.vs/
+*.user
+*.suo
+*.lnk
+
