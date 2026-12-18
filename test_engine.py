@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from engine import av, blocks, decode, ff, info, np, process, RATE, rms, sf
+from engine import av, blocks, decode, ff, info, np, PRESETS, preset_tone, process, RATE, rms, sf
 
 
 class TestVoice(unittest.TestCase):
@@ -23,6 +23,21 @@ class TestVoice(unittest.TestCase):
             out = self.root / "identity.wav"
             blocks(self.src, out, lambda a:a, 1000, 200, "test")
             np.testing.assert_allclose(sf.read(out)[0], x, atol=1e-6)
+
+    def test_voice_bank(self):
+        self.assertEqual(len(PRESETS), 12)
+        self.assertIn("新闻男声", [p.title for p in PRESETS.values()])
+        tones = [preset_tone(k) for k in PRESETS]
+        self.assertEqual(len({tone.tobytes() for tone in tones}), len(PRESETS))
+        for tone in tones:
+            self.assertEqual(tone.shape, (1, 256, 1))
+            self.assertGreater(rms(tone), 0)
+
+    def test_short_last_block(self):
+        sizes = []
+        blocks(self.src, self.root/"trim.wav", lambda x: sizes.append(len(x)) or x,
+               2*RATE, RATE//2, "test", pad_to=RATE//2)
+        self.assertEqual(sizes, [2*RATE, 3*RATE//2])
 
     def test_guard(self):
         before = self.src.read_bytes()

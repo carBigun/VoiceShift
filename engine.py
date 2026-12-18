@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from typing import NamedTuple
 import zipfile
 
 import av
@@ -18,6 +19,40 @@ from fetch_models import FILES, MODELS, valid
 
 RATE = 44100
 FF = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+class Preset(NamedTuple):
+    title: str
+    speaker: str
+
+
+DEFAULT_VOICE = "narrator_m"
+PRESETS = {
+    "narrator_m": Preset("解说男声", "zm_yunjian"),
+    "narrator_f": Preset("解说女声", "zf_xiaoxiao"),
+    "news_m": Preset("新闻男声", "zm_yunyang"),
+    "news_f": Preset("新闻女声", "bf_emma"),
+    "documentary_m": Preset("纪录片男声", "am_michael"),
+    "radio_f": Preset("电台女声", "af_heart"),
+    "warm_m": Preset("温暖男声", "bm_george"),
+    "gentle_f": Preset("温柔女声", "af_bella"),
+    "lively_m": Preset("活力男声", "zm_yunxi"),
+    "lively_f": Preset("元气女声", "zf_xiaoyi"),
+    "deep_m": Preset("低沉男声", "am_onyx"),
+    "bright_f": Preset("清亮女声", "zf_xiaoni"),
+}
+
+
+def preset_tone(voice):
+    path = Path(__file__).with_name("assets") / "voices.npz"
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            tone = data[PRESETS[voice].speaker]
+            if tone.shape == (1, 256, 1) and tone.dtype == np.float32 and np.isfinite(tone).all():
+                return tone
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        pass
+    raise ValueError("内置音色数据缺失或损坏，请恢复 assets/voices.npz。")
 
 
 def ff(*args):
@@ -76,7 +111,10 @@ class Converter:
             if len(x) < 44100 or rms(x) < .001:
                 raise ValueError("参考音太短或过于安静，请提供至少 2 秒清晰人声。")
             self.target = self.encode(spectrum(x))
+        elif voice in PRESETS:
+            self.target = preset_tone(voice)
         else:
+            # Keep existing command-line calls using the original speaker IDs working.
             # Read only the fixed-size numeric storage. No pickle execution.
             with zipfile.ZipFile(checked(voice + ".pth")) as z:
                 key = next(k for k in z.namelist() if k.endswith("/data/0"))
@@ -134,7 +172,7 @@ def check_cancelled():
         raise InterruptedError("已取消")
 
 
-def blocks(src, dest, fn, size, overlap, label):
+def blocks(src, dest, fn, size, overlap, label, *, pad_to=None):
     """Bound RAM by holding only a block and its crossfade tail."""
     prev = None
     with sf.SoundFile(src) as reader, sf.SoundFile(dest, "w", RATE, 2, subtype="FLOAT") as writer:
@@ -146,7 +184,8 @@ def blocks(src, dest, fn, size, overlap, label):
             chunk = reader.read(size, dtype="float32", always_2d=True)
             length = len(chunk)
             last = pos + length >= len(reader)
-            chunk = np.pad(chunk, ((0, size-length), (0, 0)))
+            if pad_to and length < pad_to:
+                chunk = np.pad(chunk, ((0, pad_to-length), (0, 0)))
             out = fn(chunk)[:length]
             if prev is not None:
                 fade = np.linspace(0, 1, overlap, dtype='f')[:, None]
@@ -158,7 +197,7 @@ def blocks(src, dest, fn, size, overlap, label):
             prev = out[-overlap:].copy()
 
 
-def process(source, target, voice="zh", reference=None, separate=False, bg=1.0, start=0, preview=False):
+def process(source, target, voice=DEFAULT_VOICE, reference=None, separate=False, bg=1.0, start=0, preview=False):
     src, dst = Path(source).resolve(), Path(target).resolve()
     video, _ = info(src)
     if dst == src or (reference and dst == Path(reference).resolve()):
@@ -175,7 +214,7 @@ def process(source, target, voice="zh", reference=None, separate=False, bg=1.0, 
         if reference:
             decode(reference, ref, seconds=20)
         if separate:
-            blocks(raw, vocals, Separator(), Separator.size, 32768, "分离人声")
+            blocks(raw, vocals, Separator(), Separator.size, 32768, "分离人声", pad_to=Separator.size)
         check_cancelled()
         converter = Converter(voice, ref if reference else None)
         with sf.SoundFile(raw) as original:
@@ -188,13 +227,14 @@ def process(source, target, voice="zh", reference=None, separate=False, bg=1.0, 
                 result = np.repeat(converter(chunk.mean(axis=1))[:, None], 2, axis=1)
                 if separate:
                     original.seek(cursor)
-                    bed = original.read(size, dtype="float32", fill_value=0)
+                    bed = original.read(len(chunk), dtype="float32", fill_value=0)
                     result += (bed-chunk)*bg
                 cursor += size-overlap
                 peak = float(np.max(np.abs(result)))
                 return result / max(1, peak/.975)
 
-            blocks(vocals if separate else raw, mixed, convert, size, overlap, "转换音色")
+            # Avoid conditioning the source encoder on several seconds of artificial silence.
+            blocks(vocals if separate else raw, mixed, convert, size, overlap, "转换音色", pad_to=overlap)
         print("封装输出 98", flush=True)
         temp = root / ("result"+dst.suffix)
         if dst.suffix.lower() == ".mp4":
@@ -216,7 +256,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source")
     parser.add_argument("target")
-    parser.add_argument("--voice", default="zh")
+    parser.add_argument("--voice", default=DEFAULT_VOICE, help="内置音色 ID，例如 news_m、narrator_f")
     parser.add_argument("--reference")
     parser.add_argument("--separate", action="store_true")
     parser.add_argument("--bg", type=float, default=1)

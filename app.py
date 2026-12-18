@@ -4,18 +4,16 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QProcess, QUrl, QProcessEnvironment
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QSlider,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QStyle, QStyleOptionSlider, QToolTip, QVBoxLayout, QWidget,
 )
-from engine import info
+from engine import DEFAULT_VOICE, PRESETS, info
 
-VOICES = {"zh": "中文", "en-us": "美式英语", "en-default": "英语",
-          "jp": "日语", "fr": "法语", "es": "西班牙语"}
 MEDIA = "音视频 (*.mp4 *.mov *.mkv *.m4v *.webm *.avi *.mp3 *.m4a *.wav *.aac *.flac *.ogg *.aiff);;所有文件 (*)"
 STYLE = """
 QWidget { background:#111319; color:#e9ecf6; font-size:14px; }
@@ -26,6 +24,7 @@ QLabel#section {font-size:16px; font-weight:600;}
 QLabel#muted {color:#a5acbe;font-size:13px;}
 QLabel#logo {color:#99ebd9;font-weight:700; font-size:22px;}
 QPushButton {background:#2a2f3d; border-radius:9px; padding:10px 14px; color:#eef1fa;}
+QPushButton#preset {padding:7px 10px;}
 QPushButton:hover {background:#393f51;}
 QPushButton:checked {border:1px solid #8ce4cf; background:#203d3d;color:#9ef6e2;}
 QPushButton#primary {background:#94ead5;color:#122923;font-weight:700;}
@@ -97,6 +96,65 @@ class Cover(QWidget):
         p.drawText(self.rect().translated(0, 58), Qt.AlignCenter, self.toolTip())
 
 
+class Timeline(QSlider):
+    """Map the mouse to the full track, including the two end positions."""
+    def __init__(self):
+        super().__init__(Qt.Horizontal)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumHeight(26)
+        self.setAccessibleName("素材进度")
+
+    def track(self):
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        return handle.width()//2, max(1, self.width() - handle.width()), opt.upsideDown
+
+    def ticks(self):
+        start, width, reverse = self.track()
+        spacing = self.maximum() * 32 / width
+        step = next((s*1000 for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)
+                     if s*1000 >= spacing), max(1, int(spacing)))
+        for ms in range(step, self.maximum(), step):
+            yield start + QStyle.sliderPositionFromValue(0, self.maximum(), ms, width, reverse), ms
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setPen(QColor("#78849d"))
+        for x, _ in self.ticks():
+            painter.drawLine(x, self.height()-6, x, self.height()-3)
+
+    def time_at(self, x):
+        start, width, reverse = self.track()
+        if start < x < start + width:
+            for tick, ms in self.ticks():
+                if abs(tick - x) <= 2:
+                    return ms
+        return QStyle.sliderValueFromPosition(0, self.maximum(), round(x - start), width, reverse)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(True)
+            self.setSliderPosition(self.time_at(event.position().x()))
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        ms = self.time_at(event.position().x())
+        QToolTip.showText(event.globalPosition().toPoint(), stamp(ms), self)
+        if self.isSliderDown():
+            self.setSliderPosition(ms)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderPosition(self.time_at(event.position().x()))
+            self.setSliderDown(False)
+        else:
+            super().mouseReleaseEvent(event)
+
+
 class Studio(QWidget):
     def __init__(self):
         super().__init__()
@@ -108,10 +166,11 @@ class Studio(QWidget):
         self.setAcceptDrops(True)
         self.tmp = tempfile.TemporaryDirectory(prefix="voiceshift-")
         self.src = self.ref = self.sample = self.latest = None
-        self.voice = "zh"
+        self.voice = DEFAULT_VOICE
         self.busy = False
         self.video = None
         self.preview_id = 0
+        self.pending_seek = None
         self.proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUTF8", "1")
@@ -146,41 +205,47 @@ class Studio(QWidget):
         self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(self.viewer)
         self.player.positionChanged.connect(self.position)
+        self.player.mediaStatusChanged.connect(self.media_status)
         self.player.playbackStateChanged.connect(self.play_state)
         self.player.errorOccurred.connect(lambda *args: self.status.setText("预览解码失败，可尝试导出 WAV"))
-        self.timeline = QSlider(Qt.Horizontal)
+        self.timeline = Timeline()
         self.timeline.setRange(0, 0)
-        self.timeline.sliderPressed.connect(self.player.pause)
-        self.timeline.sliderMoved.connect(self.seek)
-        self.timeline.sliderReleased.connect(lambda: self.seek(self.timeline.value()))
+        self.timeline.sliderPressed.connect(self.begin_seek)
+        self.timeline.sliderReleased.connect(self.end_seek)
         self.timeline.actionTriggered.connect(lambda _: self.seek(self.timeline.sliderPosition()))
+        for key, delta in [(Qt.Key_Left, -10000), (Qt.Key_Right, 10000)]:
+            shortcut = QShortcut(key, self)
+            shortcut.activated.connect(lambda step=delta: self.seek(self.timeline.value() + step))
         left.addWidget(self.timeline)
         self.play = button("播放", self.toggle)
         self.clock = label("00:00   /   00:00")
         self.original = button("原声", lambda: self.listen(False))
         self.changed = button("变声", lambda: self.listen(True))
         row(left, self.play, self.clock, None, self.original, self.changed)
-        self.span = label("在进度条上选择试听起点")
+        left.addWidget(label("点击或拖动进度条定位    ·    ← 后退 10 秒    → 前进 10 秒"))
+        self.span = label("试听从当前播放位置开始")
         left.addWidget(self.span)
         right = panel(main, 4)
         right.addWidget(label("选择音色", "title"))
-        right.addWidget(label("按音色来源标注，保留原话语言"))
+        right.setSpacing(8)
+        right.addWidget(label("保留原话和语气，选好音色后可试听"))
         self.group = QButtonGroup(self)
         grid = QGridLayout()
+        grid.setSpacing(6)
         right.addLayout(grid)
         self.presets = []
-        for i, (key, title) in enumerate(VOICES.items()):
-            b = button(f"0{i+1}    {title}", lambda _, k=key: self.select(k))
+        for i, (key, preset) in enumerate(PRESETS.items()):
+            b = button(preset.title, lambda _, k=key: self.select(k))
+            b.setObjectName("preset")
             b.setCheckable(True)
-            b.setMinimumHeight(45)
+            b.setMinimumHeight(32)
             self.group.addButton(b)
             grid.addWidget(b, i//2, i%2)
             self.presets.append(b)
-        self.presets[0].setChecked(True)
+            b.setChecked(key == DEFAULT_VOICE)
         self.custom = button("＋  使用本人或已授权参考音", self.choose_ref)
         right.addWidget(self.custom)
         right.addWidget(label("取开头最多 20 秒，建议使用干净的单人录音"))
-        right.addSpacing(6)
         self.split = QCheckBox("分离人声，保留背景音乐")
         self.split.toggled.connect(self.invalidate)
         right.addWidget(self.split)
@@ -221,18 +286,21 @@ class Studio(QWidget):
 
     def invalidate(self, *_):
         if self.sample:
-            self.player.stop()
-            self.use_original()
-        self.sample = None
+            if self.playing_sample():
+                self.player.pause()
+                self.seek(self.anchor)
+            self.sample = None
         self.bg_text.setText(f"{self.bg.value()}%")
         self.preview_btn.setText("生成 10 秒试听")
         self.refresh()
         if self.src:
-            self.span.setText("在进度条上选择试听起点")
+            self.span.setText("试听从当前播放位置开始")
             self.status.setText("参数已更新，可生成试听或直接导出")
             self.bar.setValue(0)
 
     def select(self, key):
+        if not self.ref and self.voice == key:
+            return
         self.voice, self.ref = key, None
         self.custom.setText("＋  使用本人或已授权参考音")
         self.invalidate()
@@ -267,6 +335,7 @@ class Studio(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "无法导入", str(e))
             return
+        self.pending_seek = None
         self.player.stop()
         self.src, self.video = path, video
         self.name.setText(self.fontMetrics().elidedText(path.name, Qt.ElideMiddle, 420))
@@ -275,7 +344,7 @@ class Studio(QWidget):
         self.timeline.setValue(0)
         self.sample = None
         self.use_original()
-        self.position(0)
+        self.seek(0)
         self.invalidate()
         self.status.setText("已导入    ·    有音乐的素材建议开启人声分离")
         self.reveal.hide()
@@ -286,16 +355,55 @@ class Studio(QWidget):
         self.cover.update()
         self.player.setSource(QUrl.fromLocalFile(str(self.src)))
 
-    def seek(self, ms):
-        if not self.src or self.busy:
-            return
-        if self.screen.currentWidget() == self.cover and self.player.source().toLocalFile() != str(self.src):
-            self.use_original()
+    def playing_sample(self):
+        return self.sample is not None and self.player.source() == QUrl.fromLocalFile(str(self.sample))
+
+    def begin_seek(self):
+        self.resume_after_seek = self.pending_seek[1] if self.pending_seek else self.player.isPlaying()
+        if self.pending_seek:
+            self.pending_seek = (self.pending_seek[0], False)
+        else:
+            self.player.pause()
+
+    def end_seek(self):
+        if self.pending_seek:
+            self.pending_seek = (self.pending_seek[0], self.resume_after_seek)
+        elif self.resume_after_seek:
+            self.player.play()
+
+    def media_status(self, status):
+        # Qt ignores setPosition until the newly selected media finishes loading.
+        if status == QMediaPlayer.LoadedMedia and self.pending_seek:
+            ms, resume = self.pending_seek
+            self.pending_seek = None
+            self.apply_seek(ms, resume)
+
+    def apply_seek(self, ms, resume):
+        if self.player.playbackState() == QMediaPlayer.StoppedState:
+            self.player.pause()  # Initialize the decoder to show a frame before first playback.
         self.player.setPosition(ms)
         self.position(ms)
+        if resume and not self.busy and not self.player.isPlaying():
+            self.player.play()
+
+    def seek(self, ms, *, play=False):
+        if not self.src or self.busy:
+            return
+        ms = max(0, min(ms, self.timeline.maximum()))
+        resume = play or self.player.isPlaying() or bool(self.pending_seek and self.pending_seek[1])
+        if self.playing_sample():
+            self.use_original()
+            self.status.setText("已切回原声    ·    可在当前位置生成试听")
+        if self.player.mediaStatus() == QMediaPlayer.LoadingMedia:
+            self.pending_seek = (ms, resume)
+            self.position(ms)
+        else:
+            self.apply_seek(ms, resume)
 
     def position(self, ms):
-        if self.sample and self.player.source().toLocalFile() == str(self.sample):
+        if self.pending_seek:
+            ms = self.pending_seek[0]
+        elif self.playing_sample():
             ms += self.anchor
         if not self.timeline.isSliderDown():
             self.timeline.setValue(ms)
@@ -305,22 +413,25 @@ class Studio(QWidget):
         self.play.setText("暂停" if state == QMediaPlayer.PlayingState else "播放")
 
     def toggle(self):
-        if self.player.playbackState() == QMediaPlayer.PlayingState:
+        if self.pending_seek:
+            ms, resume = self.pending_seek
+            self.pending_seek = (ms, not resume)
+        elif self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         else:
             self.player.play()
 
     def listen(self, changed):
-        self.player.stop()
         if changed:
+            self.pending_seek = None
+            self.player.stop()
             self.cover.setToolTip("变声试听")
             self.cover.update()
             self.screen.setCurrentIndex(0)
             self.player.setSource(QUrl.fromLocalFile(str(self.sample)))
+            self.player.play()
         else:
-            self.use_original()
-            self.player.setPosition(self.anchor if self.sample else 0)
-        self.player.play()
+            self.seek(self.anchor if self.sample else 0, play=True)
 
     def export(self):
         fmt = "WAV 音频 (*.wav)"
@@ -341,7 +452,7 @@ class Studio(QWidget):
         self.player.pause()
         self.is_preview = preview
         if preview:
-            if self.sample and self.player.source().toLocalFile() == str(self.sample):
+            if self.playing_sample():
                 self.seek(self.anchor)
             self.anchor = min(self.timeline.value(), max(0, self.timeline.maximum()-500))
             self.preview_id += 1
@@ -415,6 +526,7 @@ class Studio(QWidget):
             event.ignore()
             self.status.setText("请等待当前任务完成后关闭")
             return
+        self.pending_seek = None
         self.player.stop()
         self.player.setSource(QUrl())
         self.tmp.cleanup()

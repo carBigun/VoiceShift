@@ -62,7 +62,7 @@ def build():
             bad = z.testzip()
             if bad:
                 raise ValueError(bad)
-        tmp.replace(DIST/"VoiceShift-0.1-Windows-x64.zip")
+        tmp.replace(DIST/"VoiceShift-0.2-Windows-x64.zip")
 
 
 if __name__=="__main__":
